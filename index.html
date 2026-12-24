@@ -767,7 +767,7 @@
   "use strict";
 
   // อัปเดตสองบรรทัดนี้ทุกครั้งที่แก้ไฟล์ — ใช้เช็คว่ามือถือโหลดไฟล์ใหม่แล้วจริงไหม
-  var VERSION = "2.12.0";
+  var VERSION = "2.13.0";
   var BUILD = "2026-12-24";
 
   var DELOAD = { 4: true, 8: true };
@@ -983,6 +983,23 @@
     variant(UPPER_B[4], UPPER_B[4].s, UPPER_B[4].r)                // Curl + Reverse Curl
   ];
 
+  // บล็อก 3: ไม่มีเคเบิล/ยาง กับที่ล็อกเท้า — เปลี่ยนท่าสุดท้ายของ Upper A กับท่าที่ 4 ของ Lower A
+  // ทำเป็นลิสต์ใหม่ ไม่แก้ UPPER_A / LOWER_A เพราะบล็อกเก่ายังใช้แสดงผลอยู่
+  var UPPER_A3 = UPPER_A.slice(0, 5).concat(lift([
+    { n: "DB Rear Delt Fly (ก้มกางแขน)", s: "3 × 12-15 · RPE 8", r: 60, q: "bent over dumbbell rear delt fly form",
+      c: ["พับสะโพกก้มจนลำตัวเกือบขนานพื้น หลังตรง เข่างอนิดหน่อย",
+          "กางแขนออกด้านข้าง งอศอกเล็กน้อยค้างไว้ นำด้วยศอก",
+          "ใช้ดัมเบลเบามาก ถ้าต้องเหวี่ยงตัว = หนักไป",
+          "ปวดหลังล่างให้นอนคว่ำบนม้าเอียงแทน"] }
+  ]));
+  var LOWER_A3 = LOWER_A.slice(0, 3).concat(lift([
+    { n: "Sliding Leg Curl (ผ้าขนหนู)", s: "3 × 8-12 · RPE 8", r: 90, q: "sliding leg curl towel hamstring form",
+      c: ["นอนหงาย ส้นเท้าวางบนผ้าขนหนูบนพื้นลื่น ยกสะโพกขึ้น",
+          "เหยียดขาออกช้าๆ 3 วิ แล้วลากส้นกลับเข้าหาก้น",
+          "สะโพกห้ามตกพื้นตลอดเซต",
+          "ยังไม่ไหว: ทำเฉพาะขาเหยียดออก แล้ววางก้นลงเริ่มใหม่ · ง่ายไป: ทำทีละขา"] }
+  ]), LOWER_A.slice(4));
+
   // วันในสัปดาห์ -> เซสชันที่ใช้ (0 interval · 1 lower · 2 upper A · 3 tempo · 4 long · 5 upper B · 6 พัก · 7 full body)
   function slotOf(week, dayIdx) {
     if (!BLK.days) return dayIdx;
@@ -1022,13 +1039,13 @@
     if (dayIdx === 1) return {
       kind: "lift", title: "Lower A — Strength", sub: "สควอท/สะโพก · ประมาณ 70 นาที",
       note: PROGRESS_NOTE,
-      groups: [["", LOWER_A]]
+      groups: [["", BLK.days ? LOWER_A3 : LOWER_A]]
     };
 
     if (dayIdx === 2) return {
       kind: "lift", title: "Upper A — Strength", sub: "ดัน/ดึงหนัก · ประมาณ 70 นาที",
       note: PROGRESS_NOTE,
-      groups: [["", UPPER_A]]
+      groups: [["", BLK.days ? UPPER_A3 : UPPER_A]]
     };
 
     if (dayIdx === 3) return {
