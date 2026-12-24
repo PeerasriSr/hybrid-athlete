@@ -767,7 +767,7 @@
   "use strict";
 
   // อัปเดตสองบรรทัดนี้ทุกครั้งที่แก้ไฟล์ — ใช้เช็คว่ามือถือโหลดไฟล์ใหม่แล้วจริงไหม
-  var VERSION = "2.13.0";
+  var VERSION = "2.14.0";
   var BUILD = "2026-12-24";
 
   var DELOAD = { 4: true, 8: true };
@@ -1000,6 +1000,12 @@
           "ยังไม่ไหว: ทำเฉพาะขาเหยียดออก แล้ววางก้นลงเริ่มใหม่ · ง่ายไป: ทำทีละขา"] }
   ]), LOWER_A.slice(4));
 
+  // CORE เดิมไม่มีเวลาพัก (r) เลยไม่เคยจับเวลาและไม่เคยมีเสียง — บล็อก 3 ใช้ชุดนี้ที่พัก 45 วิ
+  function coreOf(k) {
+    if (!BLK.days) return CORE[k];
+    return [CORE[k][0], CORE[k][1].map(function (x) { return variant(x, x.s, 45); })];
+  }
+
   // วันในสัปดาห์ -> เซสชันที่ใช้ (0 interval · 1 lower · 2 upper A · 3 tempo · 4 long · 5 upper B · 6 พัก · 7 full body)
   function slotOf(week, dayIdx) {
     if (!BLK.days) return dayIdx;
@@ -1032,7 +1038,7 @@
                 "ช่วงพักให้จ็อกเบา อย่ายืนนิ่งหรือนั่ง"] },
           { n: "Cool-down", s: "8-10 นาที", d: "จ็อกเบามาก" }
         ]],
-        CORE.A
+        coreOf("A")
       ]
     };
 
@@ -1063,7 +1069,7 @@
                 "นาทีสุดท้ายควรยังคุมจังหวะได้ ไม่ใช่ทรุด"] },
           { n: "Cool-down", s: "8 นาที", d: "จ็อกเบา" }
         ]],
-        BLK.days ? CORE.A : ["LEG SUPPORT · 20 นาที (เบา อย่าให้ล้าถึงวันศุกร์)", LEG_SUPPORT]
+        BLK.days ? coreOf("A") : ["LEG SUPPORT · 20 นาที (เบา อย่าให้ล้าถึงวันศุกร์)", LEG_SUPPORT]
       ]
     };
 
@@ -1090,7 +1096,7 @@
                   "รอบขา 170-180 ก้าว/นาที ก้าวสั้นถี่ ลงเท้าใต้ลำตัว",
                   "วันนี้คือวันสร้างฐาน ไม่ใช่วันซัด — วิ่งเร็วขึ้นไม่ได้แต้มเพิ่ม"] }
           ]],
-          CORE.C
+          coreOf("C")
         ]
       };
     }
@@ -1104,7 +1110,7 @@
     if (dayIdx === 7) return {
       kind: "lift", title: "Full Body", sub: "เก็บทั้งตัว + Core B · ประมาณ 75 นาที",
       note: "เมื่อวานเพิ่งวิ่งยาว ท่าขาวันนี้เลยไม่หนัก · ขายังล้าให้ลดน้ำหนัก Hip Thrust กับ Lunge ก่อน ท่อนบนทำเต็มได้",
-      groups: [["", FULL_BODY], CORE.B]
+      groups: [["", FULL_BODY], coreOf("B")]
     };
 
     return {
@@ -1504,6 +1510,7 @@
   var tHandle = null, tEnd = 0, tRunning = false;
   var elBar = document.querySelector(".statusbar");
   var actx = null, beeps = [], beepGen = 0, armedCtxAt = -1, wake = null;
+  var ctxStale = false, seenCtx = 0, seenWall = 0;   // ไว้จับว่า iOS แอบหยุด AudioContext ไปแล้วหรือยัง
   var ALARM_SEC = 60;                          // ปลุกนานสุด 1 นาที ถ้าไม่มีใครมาแตะหยุด
   var ringing = false, ringUntil = 0, ringHandle = null;
   var staleAt = 0;                             // เวลาที่พักครบไปแล้วนานเกินจะปลุก (0 = ไม่มี)
@@ -1579,21 +1586,38 @@
 
   // iOS จะไม่ปลดล็อกเสียงถ้าแค่เรียก resume() — ต้องมีเสียง "เล่นจริง" ในจังหวะที่นิ้วแตะจอ
   // การจองเสียงไว้ล่วงหน้า 90 วิ ไม่นับว่าเล่น เลยต้องยิงบัฟเฟอร์เงียบ 1 เฟรมทิ้งตอนแตะครั้งแรก
+  // ดักทุกครั้งที่แตะ ไม่ใช่แค่ครั้งแรก — สลับแอป จอดับ หรือมีสายเข้า iOS จะหยุดเสียงของแอปกลางวัน
+  // เดิมปลดล็อกครั้งเดียวแล้วเลิกดัก ท่าหลัง ๆ เลยเงียบทั้งที่นาฬิกายังเดิน
+  function ctxDead() {
+    if (!actx) return false;
+    if (ctxStale || actx.state === "interrupted" || actx.state === "closed") return true;
+    // state บอก running แต่นาฬิกาเสียงไม่เดินตามเวลาจริง = ค้าง
+    var wall = (Date.now() - seenWall) / 1000;
+    return actx.state === "running" && seenWall > 0 && wall > 1 && actx.currentTime - seenCtx < wall / 2;
+  }
   function primeAudio() {
+    var fresh = !actx;
+    if (!ringing && ctxDead()) {                 // กำลังปลุกอยู่อย่าเพิ่งรื้อ แตะครั้งนี้คือแตะหยุด
+      cancelBeep();
+      try { actx.close().catch(function () {}); } catch (e) {}
+      actx = null;
+      fresh = true;
+    }
     var c = ctxOf();
     if (!c) return;
-    try {
-      var src = c.createBufferSource();
-      src.buffer = c.createBuffer(1, 1, 22050);
-      src.connect(c.destination);
-      src.start(0);
-    } catch (e) {}
-    if (c.state === "suspended") { try { c.resume(); } catch (e) {} }
-    if (c.state === "running") {                 // ปลดล็อกสำเร็จแล้วค่อยเลิกดัก
-      document.removeEventListener("pointerdown", primeAudio, true);
-      document.removeEventListener("touchend", primeAudio, true);
-      document.removeEventListener("click", primeAudio, true);
+    if (fresh) ctxStale = false;
+    if (fresh || c.state !== "running") {
+      try {
+        var src = c.createBufferSource();
+        src.buffer = c.createBuffer(1, 1, 22050);
+        src.connect(c.destination);
+        src.start(0);
+      } catch (e) {}
+      if (c.state !== "running") { try { c.resume().catch(function () {}); } catch (e) {} }
     }
+    seenCtx = c.state === "running" ? c.currentTime : 0;
+    seenWall = c.state === "running" ? Date.now() : 0;
+    if (tRunning && !ringing && !beeps.length) armBeep();   // รอบพักที่เดินอยู่ต้องมีเสียงจองไว้เสมอ
   }
   document.addEventListener("pointerdown", primeAudio, true);
   document.addEventListener("touchend", primeAudio, true);
@@ -1622,7 +1646,8 @@
       });
     }
     // AudioContext ที่ยังหลับอยู่ (ปกติของ iOS) ต้องรอ resume ให้เสร็จก่อน ไม่งั้นจองไปก็เงียบ
-    if (c.state === "suspended") {
+    // iOS มีสถานะ "interrupted" ด้วย เลยเช็คว่าไม่ใช่ running แทนที่จะเช็คแค่ suspended
+    if (c.state !== "running") {
       try { c.resume().then(emit, function () {}); } catch (e) { emit(); }
     } else emit();
   }
@@ -1857,9 +1882,11 @@
   document.addEventListener("visibilitychange", function () {
     // จองแจ้งเตือนตอนกำลังจะออกจากแอปเท่านั้น อยู่ในแอปใช้เสียงปลุกในเครื่องพอ จะได้ไม่เตือนซ้ำสองที่
     if (document.hidden) {
+      ctxStale = !!actx;                       // กลับมาแล้วแตะครั้งแรก = ต่อเสียงใหม่ (ดู primeAudio)
       if (tRunning && leftSec() > 0) pushSchedule(leftSec());
       return;
     }
+    if (actx && actx.state !== "running") { try { actx.resume().catch(function () {}); } catch (e) {} }
     pushCancel();
     syncPushSub();                             // กลับเข้าแอปทีไร เช็คว่าการเตือนยังต่ออยู่ไหม
     clearFlash();
