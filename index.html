@@ -767,7 +767,7 @@
   "use strict";
 
   // อัปเดตสองบรรทัดนี้ทุกครั้งที่แก้ไฟล์ — ใช้เช็คว่ามือถือโหลดไฟล์ใหม่แล้วจริงไหม
-  var VERSION = "2.10.0";
+  var VERSION = "2.11.0";
   var BUILD = "2026-12-24";
 
   var DELOAD = { 4: true, 8: true };
@@ -796,15 +796,18 @@
       ["4 × 1200 ม. (จ็อกพัก 3 นาที)", 35, 16, 180],
       ["4 × 400 ม. (จ็อกพัก 2 นาที)", 14, null, 120]
     ] },
-    { n: 3, start: new Date(2026, 11, 28), run: [     // จันทร์ 28 ธ.ค. 2026
-      ["5 × 800 ม. (จ็อกพัก 2 นาที)", 25, 13, 120],
-      ["5 × 1000 ม. (จ็อกพัก 2:30)", 28, 14, 150],
-      ["4 × 1200 ม. (จ็อกพัก 3 นาที)", 32, 15, 180],
-      ["4 × 400 ม. (จ็อกพัก 2 นาที)", 15, 10, 120],
-      ["6 × 1000 ม. (จ็อกพัก 2:30)", 35, 16, 150],
-      ["12 × 400 ม. (จ็อกพัก 75 วิ)", 37, 17, 75],
-      ["5 × 1200 ม. (จ็อกพัก 3 นาที)", 40, 18, 180],
-      ["4 × 400 ม. (จ็อกพัก 2 นาที)", 15, null, 120]
+    // บล็อก 3 เหลือวิ่ง 2 วัน — วันจันทร์สลับ interval กับ tempo สัปดาห์เว้นสัปดาห์
+    // interval = null คือสัปดาห์ tempo · ช่องที่ 5 = เวลารวมโดยประมาณของวัน interval (นาที)
+    // days: แต่ละวัน (จ-อา) ใช้เซสชันไหนใน session() — บล็อกที่ไม่มี days ใช้ 0-6 ตรงตัว
+    { n: 3, start: new Date(2026, 11, 28), days: [0, 1, 2, 6, 4, 7, 6], run: [     // จันทร์ 28 ธ.ค. 2026
+      ["5 × 800 ม. (จ็อกพัก 2 นาที)", null, 12, 120, 65],
+      [null, 28, 13, 0],
+      ["4 × 1200 ม. (จ็อกพัก 3 นาที)", null, 14, 180, 70],
+      ["4 × 400 ม. (จ็อกพัก 2 นาที)", null, 9, 120, 50],
+      [null, 32, 14, 0],
+      ["6 × 1000 ม. (จ็อกพัก 2:30)", null, 15, 150, 80],
+      [null, 35, 16, 0],
+      ["4 × 400 ม. (จ็อกพัก 2 นาที)", null, null, 120, 50]
     ] }
   ];
   var BLK = BLOCKS[BLOCKS.length - 1];
@@ -964,13 +967,37 @@
           "อย่าแอ่นหลังแทนการบีบก้น"] }
   ];
 
+  // Full Body วันเสาร์ (บล็อก 3) — ก๊อปปี้ท่ามาปรับเซต ห้ามแก้ตัวต้นฉบับ บล็อกเก่ายังใช้อยู่
+  function variant(x, spec, rest) {
+    var o = {};
+    for (var p in x) o[p] = x[p];
+    o.s = spec; o.r = rest;
+    return o;
+  }
+  var FULL_BODY = [
+    variant(LEG_SUPPORT[3], "3 × 10-12 · RPE 8", 90),              // Hip Thrust
+    variant(UPPER_B[0], "3 × 8-12 · RPE 8", 90),                   // Incline DB Press
+    variant(UPPER_B[1], "3 × 8-12 · RPE 8", 90),                   // Chin-up / Lat Pulldown
+    variant(LEG_SUPPORT[0], "3 × 10 ต่อข้าง · RPE 7", 75),           // Reverse Lunge
+    variant(UPPER_B[3], "3 × 12-15 · RPE 8-9", 75),                // Chest-supported Row
+    variant(UPPER_B[4], UPPER_B[4].s, UPPER_B[4].r)                // Curl + Reverse Curl
+  ];
+
+  // วันในสัปดาห์ -> เซสชันที่ใช้ (0 interval · 1 lower · 2 upper A · 3 tempo · 4 long · 5 upper B · 6 พัก · 7 full body)
+  function slotOf(week, dayIdx) {
+    if (!BLK.days) return dayIdx;
+    var slot = BLK.days[dayIdx];
+    return slot === 0 && !BLK.run[week - 1][0] ? 3 : slot;
+  }
+
   var PROGRESS_NOTE = "ทำครบ rep บนสุดของทุกเซตแล้วยัง RPE ≤ 8 → ครั้งหน้าเพิ่มน้ำหนัก 2.5-5%";
 
   function session(week, dayIdx) {
+    dayIdx = slotOf(week, dayIdx);
     var r = BLK.run[week - 1], ivl = r[0], tempo = r[1], longKm = r[2], ivlRest = r[3];
 
     if (dayIdx === 0) return {
-      kind: "run", title: "Interval + Core A", sub: "VO2max · ประมาณ 55 นาที",
+      kind: "run", title: "Interval + Core A", sub: "VO2max · ประมาณ " + (r[4] || 55) + " นาที",
       note: "เร็วกว่า pace easy 60-75 วิ/กม. คุมให้ทุกเที่ยวเร็วเท่ากัน เที่ยวสุดท้ายควรยังเหลือแรงอีก 1 เที่ยว",
       groups: [
         ["", [
@@ -1005,7 +1032,7 @@
     };
 
     if (dayIdx === 3) return {
-      kind: "run", title: "Tempo " + tempo + " นาที + Leg Support",
+      kind: "run", title: "Tempo " + tempo + " นาที + " + (BLK.days ? "Core A" : "Leg Support"),
       sub: "Threshold · ประมาณ " + (Math.round((tempo + 38) / 5) * 5) + " นาที",
       note: "Tempo = เหนื่อยแต่คุมได้ พูดได้ทีละ 3-4 คำ ≈ เร็วกว่า easy 40-55 วิ/กม.",
       groups: [
@@ -1019,7 +1046,7 @@
                 "นาทีสุดท้ายควรยังคุมจังหวะได้ ไม่ใช่ทรุด"] },
           { n: "Cool-down", s: "8 นาที", d: "จ็อกเบา" }
         ]],
-        ["LEG SUPPORT · 20 นาที (เบา อย่าให้ล้าถึงวันศุกร์)", LEG_SUPPORT]
+        BLK.days ? CORE.A : ["LEG SUPPORT · 20 นาที (เบา อย่าให้ล้าถึงวันศุกร์)", LEG_SUPPORT]
       ]
     };
 
@@ -1031,7 +1058,7 @@
           { n: "Warm-up", s: "15 นาที + strides 4 × 20 วิ" },
           { n: "5 กม. เต็มที่ — จับเวลา", s: "5.0 กม.", d: "ออกอย่าเร็วเกิน 2 กม. แรกคุมไว้ก่อน", log: true },
           { n: "Cool-down", s: "10 นาที" },
-          { n: "เทสต์เวท (จะทำวันจันทร์/พุธก็ได้)", s: "Squat 5RM · DB Bench 8RM · Pull-up สูงสุด", log: true }
+          { n: BLK.days ? "เทสต์เวท (จะทำวันอังคาร/พุธก็ได้)" : "เทสต์เวท (จะทำวันจันทร์/พุธก็ได้)", s: "Squat 5RM · DB Bench 8RM · Pull-up สูงสุด", log: true }
         ]]]
       };
       return {
@@ -1055,6 +1082,12 @@
       kind: "lift", title: "Upper B — Hypertrophy", sub: "สร้างกล้าม + แขน · ประมาณ 65 นาที",
       note: "เน้นจำนวนครั้งและความรู้สึกกล้ามเนื้อ ไม่ต้องไล่ล่าน้ำหนัก · สัปดาห์ไหนล้าสะสมจากวิ่งยาว ข้ามวันนี้ได้เลย เป็นวันที่ตัดออกแล้วเสียหายน้อยสุด",
       groups: [["", UPPER_B], CORE.B]
+    };
+
+    if (dayIdx === 7) return {
+      kind: "lift", title: "Full Body", sub: "เก็บทั้งตัว + Core B · ประมาณ 75 นาที",
+      note: "เมื่อวานเพิ่งวิ่งยาว ท่าขาวันนี้เลยไม่หนัก · ขายังล้าให้ลดน้ำหนัก Hip Thrust กับ Lunge ก่อน ท่อนบนทำเต็มได้",
+      groups: [["", FULL_BODY], CORE.B]
     };
 
     return {
@@ -1122,6 +1155,7 @@
   })();
 
   function kindOf(dayIdx) {
+    dayIdx = slotOf(cur.week, dayIdx);
     if (dayIdx === 0 || dayIdx === 3 || dayIdx === 4) return "run";
     if (dayIdx === 6) return "rest";
     return "lift";
